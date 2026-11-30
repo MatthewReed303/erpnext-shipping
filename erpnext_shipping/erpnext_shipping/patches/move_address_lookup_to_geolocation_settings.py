@@ -22,6 +22,14 @@ def execute():
 				"Address Lookup Settings", "Address Lookup Settings", "google_api_key", raise_exception=False
 			)
 			geolocation.daily_limit = values.get("daily_limit") or 0
-		geolocation.save()
+		try:
+			geolocation.save()
+		except frappe.ValidationError:
+			# e.g. Google without its key or daily limit: left for staff to set up, never a failed migrate
+			frappe.clear_messages()
+			frappe.log_error(title="Address lookup not moved to Geolocation Settings")
 
+	from frappe.utils.password import delete_all_passwords_for
+
+	delete_all_passwords_for("Address Lookup Settings", "Address Lookup Settings")
 	frappe.delete_doc("DocType", "Address Lookup Settings", ignore_missing=True, force=True)
