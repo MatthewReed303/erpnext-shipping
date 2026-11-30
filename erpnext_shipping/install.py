@@ -11,6 +11,7 @@ def after_install():
 	make_property_setters(get_property_setters())
 	# Float columns are sized by precision, so apply the parcel weight precision to the column too
 	frappe.db.updatedb("Shipment Parcel")
+	frappe.db.updatedb("Shipment Parcel Template")
 	copy_to_variants(("shipping_parcel_template", "ships_in_own_box"))
 	enable_letmeship_party_name_as_company_name()
 

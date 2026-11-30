@@ -4,6 +4,7 @@ erpnext_shipping.erpnext_shipping.patches.change_tracking_url_column_type
 execute:from erpnext_shipping.install import after_install;after_install()
 execute:from erpnext_shipping.install import after_install;after_install() # 2026-11-09 Starshipit and store shipping fields
 execute:from erpnext_shipping.install import enable_letmeship_party_name_as_company_name;enable_letmeship_party_name_as_company_name()
+execute:from erpnext_shipping.install import after_install;after_install() # 2026-11-30 parcel template weight precision
 
 [post_model_sync]
 erpnext_shipping.erpnext_shipping.patches.move_address_lookup_to_geolocation_settings
