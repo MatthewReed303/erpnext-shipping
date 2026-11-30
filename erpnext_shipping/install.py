@@ -12,6 +12,7 @@ def after_install():
 	# Float columns are sized by precision, so apply the parcel weight precision to the column too
 	frappe.db.updatedb("Shipment Parcel")
 	copy_to_variants(("shipping_parcel_template", "ships_in_own_box"))
+	enable_letmeship_party_name_as_company_name()
 
 
 def copy_to_variants(fieldnames) -> None:
@@ -24,3 +25,12 @@ def copy_to_variants(fieldnames) -> None:
 	for name in missing:
 		settings.append("fields", {"field_name": name})
 	settings.save(ignore_permissions=True)
+
+
+def enable_letmeship_party_name_as_company_name():
+	"""LetMeShip has always printed the party name on the label, so keep that as the default.
+
+	Single DocTypes don't store field defaults, so the value has to be set explicitly.
+	"""
+	frappe.reload_doc("erpnext_shipping", "doctype", "letmeship")
+	frappe.db.set_single_value("LetMeShip", "use_party_name_as_company_name", 1)

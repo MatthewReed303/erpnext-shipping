@@ -9,6 +9,7 @@
   "use_test_environment",
   "api_id",
   "api_password",
+  "use_party_name_as_company_name",
   "store_section",
   "shop_checkout_rates",
   "rates_include_tax",
@@ -32,6 +33,13 @@
    "fieldtype": "Password",
    "label": "API Password",
    "mandatory_depends_on": "enabled"
+  },
+  {
+   "default": "1",
+   "description": "Print the name of the Customer, Supplier or Company of the Shipment as company name on the label. If unchecked, the address title is used.",
+   "fieldname": "use_party_name_as_company_name",
+   "fieldtype": "Check",
+   "label": "Use Party Name as Company Name"
   },
   {
    "default": "0",
@@ -70,7 +78,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-11-09 15:00:00.000000",
+ "modified": "2026-11-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext Shipping",
  "name": "LetMeShip",

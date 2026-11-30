@@ -142,3 +142,7 @@ shop_fulfillment_providers = {
 	"erpnext_shipping": "erpnext_shipping.erpnext_shipping.shop_integration.ShippingFulfillment",
 	"starshipit": "erpnext_shipping.erpnext_shipping.shop_integration.StarshipitFulfillment",
 }
+# Translation
+# ------------
+# List of apps whose translatable strings should be excluded from this app's translations.
+ignore_translatable_strings_from = ["frappe", "erpnext"]

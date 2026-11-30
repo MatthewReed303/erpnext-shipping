@@ -36,6 +36,7 @@ class SendCloudUtils:
 		self.api_key = settings.api_key
 		self.api_secret = settings.get_password("api_secret")
 		self.enabled = settings.enabled
+		self.use_party_name_as_company_name = settings.get("use_party_name_as_company_name")
 
 		if not self.enabled:
 			link = get_link_to_form("SendCloud", "SendCloud", _("SendCloud Settings"))
@@ -130,6 +131,7 @@ class SendCloudUtils:
 		delivery_contact,
 		service_info,
 		shipment_parcel,
+		delivery_company_name=None,
 	):
 		if not self.enabled or not self.api_key or not self.api_secret:
 			return []
@@ -144,10 +146,14 @@ class SendCloudUtils:
 
 		house_number, address = self.extract_house_number(pickup_address.address_line1)
 
+		delivery_label_company_name = delivery_address.address_title
+		if self.use_party_name_as_company_name and delivery_company_name:
+			delivery_label_company_name = delivery_company_name
+
 		payload = {
 			"parcels": parcels,
 			"to_address": {
-				"company_name": delivery_address.address_title,
+				"company_name": delivery_label_company_name,
 				"name": f"{delivery_contact.first_name} {delivery_contact.last_name}",
 				"address_line_1": delivery_address.address_line1,
 				"postal_code": delivery_address.pincode,
@@ -411,6 +417,10 @@ class SendCloudUtils:
 				float(price_data.get("value", 0)), parcels
 			)
 			available_service.currency = price_data.get("currency")
+		else:
+			quote_error = service.get("quote_error") or {}
+			available_service.quote_error_title = quote_error.get("title")
+			available_service.quote_error_description = quote_error.get("description")
 
 		return available_service
 

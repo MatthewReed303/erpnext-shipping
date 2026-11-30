@@ -4,6 +4,7 @@ import json
 
 import frappe
 from erpnext.stock.doctype.shipment.shipment import get_company_contact
+from frappe import _
 
 from erpnext_shipping.erpnext_shipping.doctype.letmeship.letmeship import (
 	LETMESHIP_PROVIDER,
@@ -124,13 +125,18 @@ def shipping_rates(
 		starshipit_prices = match_parcel_service_type_carrier(starshipit_prices, "carrier", "service_name")
 		shipment_prices += starshipit_prices
 
-	shipment_prices = [item for item in shipment_prices if "total_price" in item]
-	shipment_prices = sorted(shipment_prices, key=lambda k: k["total_price"])
+	shipment_prices = sorted(shipment_prices, key=price_sort_key)
 	if shipment:
 		from erpnext_shipping.erpnext_shipping.shop_integration import mark_preferred
 
 		shipment_prices = mark_preferred(shipment_prices, shipment)
 	return shipment_prices
+
+
+def price_sort_key(service):
+	"""Sort priced services by price, services without a price last."""
+	has_no_price = service.get("total_price") is None
+	return (has_no_price, service.get("total_price") or 0)
 
 
 def get_shipping_rates(request: frappe._dict, providers: list[str] | None = None) -> list[dict]:
@@ -267,6 +273,9 @@ def book_shipment(
 		delivery_notes = []
 
 	service_info = json.loads(service_data)
+	if service_info.get("total_price") is None:
+		frappe.throw(_("Shipping services without a price cannot be booked."))
+
 	shipment_info, pickup_contact, delivery_contact = None, None, None
 	pickup_address = get_address(pickup_address_name)
 	delivery_address = get_address(delivery_address_name)
@@ -298,6 +307,7 @@ def book_shipment(
 		shipment_info = sendcloud.create_shipment(
 			shipment=shipment,
 			delivery_address=delivery_address,
+			delivery_company_name=delivery_company_name,
 			pickup_address=pickup_address,
 			pickup_contact=pickup_contact,
 			shipment_parcel=shipment_parcel,
