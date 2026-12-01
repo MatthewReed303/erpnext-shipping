@@ -22,6 +22,8 @@
   "checkout_free_services",
   "checkout_rate_percent",
   "checkout_rate_fixed",
+  "checkout_rate_abroad",
+  "checkout_rate_fixed_abroad",
   "checkout_services",
   "column_break_store",
   "sender_address",
@@ -164,6 +166,20 @@
    "fieldname": "checkout_rate_fixed",
    "fieldtype": "Currency",
    "label": "Add to Checkout Rates (per Parcel)"
+  },
+  {
+   "default": "0",
+   "depends_on": "shop_checkout_rates",
+   "fieldname": "checkout_rate_abroad",
+   "fieldtype": "Check",
+   "label": "Different Amount for Parcels Sent Abroad"
+  },
+  {
+   "depends_on": "eval:doc.shop_checkout_rates && doc.checkout_rate_abroad",
+   "description": "Added instead of the amount above for each parcel sent to another country, in the store's currency.",
+   "fieldname": "checkout_rate_fixed_abroad",
+   "fieldtype": "Currency",
+   "label": "Add to Checkout Rates Sent Abroad (per Parcel)"
   },
   {
    "description": "Service codes to offer, one per line. Empty offers every service",

@@ -126,7 +126,11 @@ def checkout_rates(context) -> dict | None:
 			failed = True
 			continue
 		options += checkout_options(
-			provider, services, context.get("currency"), sum(cint(p.get("count")) or 1 for p in parcels)
+			provider,
+			services,
+			context.get("currency"),
+			sum(cint(p.get("count")) or 1 for p in parcels),
+			abroad=cstr(origin.get("country")) != cstr(address.country),
 		)
 	if failed and not options:
 		return {
@@ -164,10 +168,15 @@ def provider_rates(provider: str, request: frappe._dict) -> list[dict] | None:
 
 
 def checkout_options(
-	provider: str, services: list[dict], currency: str | None, parcel_count: int = 1
+	provider: str, services: list[dict], currency: str | None, parcel_count: int = 1, abroad: bool = False
 ) -> list[dict]:
 	s = frappe.get_cached_doc(provider)
 	allowed = allowed_services(s)
+	per_parcel = flt(
+		s.get("checkout_rate_fixed_abroad")
+		if abroad and s.get("checkout_rate_abroad")
+		else s.get("checkout_rate_fixed")
+	)
 	options = []
 	for service in services:
 		if allowed and not allowed & service_codes(service):
@@ -182,8 +191,7 @@ def checkout_options(
 		if amount > 0:
 			# what the courier's price leaves out and is invoiced later (fuel, rural delivery, fees)
 			amount = flt(
-				amount * (1 + flt(s.get("checkout_rate_percent")) / 100)
-				+ flt(s.get("checkout_rate_fixed")) * parcel_count,
+				amount * (1 + flt(s.get("checkout_rate_percent")) / 100) + per_parcel * parcel_count,
 				2,
 			)
 		service_id = cstr(service.get("service_id") or service.get("id"))

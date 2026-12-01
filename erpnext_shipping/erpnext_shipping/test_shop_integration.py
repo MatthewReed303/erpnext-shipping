@@ -384,6 +384,24 @@ class TestCheckoutRates(StoreTestCase):
 		options = si.checkout_options("Starshipit", [service], None, parcel_count=3)
 		self.assertEqual(options[0]["amount"], 15.5)
 
+	def test_parcels_sent_abroad_can_have_their_own_fixed_amount(self):
+		fields = ("checkout_rate_fixed", "checkout_rate_abroad", "checkout_rate_fixed_abroad")
+		self.addCleanup(frappe.db.set_single_value, "Starshipit", dict.fromkeys(fields, 0))
+		service = dict(STARSHIPIT_RATES["services"][0], service_id="CourierPost|CPOLP")
+		price = si.checkout_options("Starshipit", [service], None)[0]["amount"]
+
+		# the same amount everywhere until abroad has its own
+		self.offer("Starshipit", checkout_rate_fixed=2.5, checkout_rate_fixed_abroad=5)
+		self.assertEqual(
+			si.checkout_options("Starshipit", [service], None, abroad=True)[0]["amount"], price + 2.5
+		)
+
+		self.offer("Starshipit", checkout_rate_abroad=1)
+		home = si.checkout_options("Starshipit", [service], None, parcel_count=2)[0]["amount"]
+		abroad = si.checkout_options("Starshipit", [service], None, parcel_count=2, abroad=True)[0]["amount"]
+		self.assertEqual(home, price + 5)
+		self.assertEqual(abroad, price + 10)
+
 	@patch(
 		REQUEST,
 		return_value=response(
