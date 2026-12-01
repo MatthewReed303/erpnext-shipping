@@ -24,7 +24,7 @@
   "checkout_rate_fixed",
   "checkout_rate_abroad",
   "checkout_rate_fixed_abroad",
-  "checkout_services",
+  "checkout_service_list",
   "column_break_store",
   "sender_address",
   "pickup_contact",
@@ -182,10 +182,12 @@
    "label": "Add to Checkout Rates Sent Abroad (per Parcel)"
   },
   {
-   "description": "Service codes to offer, one per line. Empty offers every service",
-   "fieldname": "checkout_services",
-   "fieldtype": "Small Text",
-   "label": "Services at Checkout"
+   "depends_on": "shop_checkout_rates",
+   "description": "The services offered at checkout, under the names given here. None ticked: every service the courier quotes is offered. Get Services lists them.",
+   "fieldname": "checkout_service_list",
+   "fieldtype": "Table",
+   "label": "Services at Checkout",
+   "options": "Shipping Checkout Service"
   },
   {
    "fieldname": "column_break_store",

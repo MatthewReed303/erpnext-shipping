@@ -91,9 +91,9 @@ class StoreTestCase(IntegrationTestCase):
 		self.pickup_user = self.user("_test_store_pickup@example.com", "+1 555 0100")
 		for provider in PROVIDERS:
 			frappe.db.set_single_value(
-				provider,
-				{"enabled": 0, "shop_checkout_rates": 0, "checkout_services": "", "rates_include_tax": 0},
+				provider, {"enabled": 0, "shop_checkout_rates": 0, "rates_include_tax": 0}
 			)
+			self.services(provider)
 		frappe.db.set_single_value(
 			"Starshipit",
 			{
@@ -123,6 +123,24 @@ class StoreTestCase(IntegrationTestCase):
 			frappe.clear_cache(doctype=provider)
 		frappe.cache.delete_keys(si.RATE_CACHE_PREFIX)
 		frappe.local.cache.clear()  # this process's copy of what was cached
+
+	def services(self, provider, *codes, names=None):
+		"""The provider's Services at Checkout: these codes ticked, with names by code."""
+		frappe.db.delete("Shipping Checkout Service", {"parent": provider})
+		for idx, code in enumerate(codes, 1):
+			frappe.get_doc(
+				{
+					"doctype": "Shipping Checkout Service",
+					"parent": provider,
+					"parenttype": provider,
+					"parentfield": "checkout_service_list",
+					"idx": idx,
+					"offer": 1,
+					"service_code": code,
+					"label": (names or {}).get(code),
+				}
+			).db_insert()
+		frappe.clear_cache(doctype=provider)
 
 	def offer(self, *providers, **values):
 		for provider in providers:
@@ -276,7 +294,8 @@ class TestCheckoutRates(StoreTestCase):
 	@patch(REQUEST, side_effect=starshipit_or_letmeship)
 	def test_each_provider_has_its_own_store_settings(self, request, post):
 		self.offer("Starshipit")
-		self.offer("SendCloud", rates_include_tax=1, checkout_services="dhl:parcel")
+		self.offer("SendCloud", rates_include_tax=1)
+		self.services("SendCloud", "dhl:parcel")
 		frappe.db.set_single_value("LetMeShip", "enabled", 1)  # enabled, but not at checkout
 		frappe.clear_cache(doctype="LetMeShip")
 		post.return_value = response(SENDCLOUD_RATES)
@@ -287,7 +306,7 @@ class TestCheckoutRates(StoreTestCase):
 		taxed = {o["meta"]["provider"]: o["tax_included"] for o in options}
 		self.assertEqual(taxed, {"Starshipit": False, "SendCloud": True})
 
-		frappe.db.set_single_value("SendCloud", "checkout_services", "postnl:standard")
+		self.services("SendCloud", "postnl:standard")
 		self.clear()
 		with patch(EXCHANGE_RATE, return_value=1):
 			options = si.checkout_rates(self.context())["options"]
@@ -383,6 +402,28 @@ class TestCheckoutRates(StoreTestCase):
 		service = dict(STARSHIPIT_RATES["services"][0], service_id="CourierPost|CPOLP")
 		options = si.checkout_options("Starshipit", [service], None, parcel_count=3)
 		self.assertEqual(options[0]["amount"], 15.5)
+
+	@patch(REQUEST, side_effect=starshipit_or_letmeship)
+	def test_get_services_lists_what_the_provider_quotes(self, request):
+		self.offer("Starshipit")
+		address = {
+			"country": "New Zealand",
+			"address_line1": "1 Queen Street",
+			"city": "Auckland",
+			"pincode": "1010",
+		}
+		services = si.get_checkout_services("Starshipit", address)
+		self.assertEqual(
+			{s["service_code"] for s in services}, {s["service_code"] for s in STARSHIPIT_RATES["services"]}
+		)
+		self.assertTrue(all(s["label"] and s["service_name"] for s in services))
+
+		# named and ticked, a service is offered under its name and the others are not
+		code = services[0]["service_code"]
+		self.services("Starshipit", code, names={code: "Our Courier"})
+		self.clear()
+		options = si.checkout_rates(self.context())["options"]
+		self.assertEqual([(o["meta"]["service_code"], o["label"]) for o in options], [(code, "Our Courier")])
 
 	def test_parcels_sent_abroad_can_have_their_own_fixed_amount(self):
 		fields = ("checkout_rate_fixed", "checkout_rate_abroad", "checkout_rate_fixed_abroad")

@@ -140,6 +140,58 @@ def checkout_rates(context) -> dict | None:
 	return {"options": sorted(options, key=lambda option: option["amount"])}
 
 
+@frappe.whitelist()
+def get_checkout_services(provider: str, address: dict | str) -> list[dict]:
+	"""Every service the provider quotes for the default parcel from the store's ship-from address
+	to the address given, for its Services at Checkout table."""
+	from erpnext_shipping.erpnext_shipping.shipping import get_shipping_rates
+
+	frappe.has_permission(provider, ptype="write", throw=True)
+	if provider not in shipping_providers():
+		frappe.throw(_("{0} is not a shipping provider").format(provider))
+	address = frappe._dict(frappe.parse_json(address))
+	address.country_code = frappe.db.get_value("Country", address.country, "code") or ""
+	origin = origin_address(fulfillment_provider=None)
+	if not origin:
+		frappe.throw(_("Set a Ship From Address first"))
+	# a typical parcel: the default box with half a kilo in it
+	template = settings().get("default_parcel_template")
+	box = frappe.get_cached_doc("Shipment Parcel Template", template) if template else frappe._dict()
+	parcels = [
+		{
+			"length": box.length or 20,
+			"width": box.width or 15,
+			"height": box.height or 10,
+			"weight": max(flt(box.weight), 0.5),
+			"count": 1,
+		}
+	]
+	request = frappe._dict(
+		pickup_from_type="Company",
+		delivery_to_type="Customer",
+		pickup_address=origin,
+		delivery_address=destination_address(address),
+		parcels=parcels,
+		value_of_goods=100,
+		description_of_content=content_description(),
+		pickup_date=next_business_day(),
+		pickup_contact=user_contact(pickup_contact_user(None)),
+		delivery_contact=user_contact(pickup_contact_user(None)),
+	)
+	services = get_shipping_rates(request, [provider])
+	return [
+		{
+			"carrier": service.get("carrier"),
+			"service_name": service.get("service_name"),
+			"service_code": cstr(
+				service.get("service_code") or service.get("service_id") or service.get("id")
+			),
+			"label": service_label(service),
+		}
+		for service in services
+	]
+
+
 def cannot_quote() -> dict:
 	return {"options": [], "messages": [_("We can't work out shipping for these items. Please contact us.")]}
 
@@ -172,6 +224,7 @@ def checkout_options(
 ) -> list[dict]:
 	s = frappe.get_cached_doc(provider)
 	allowed = allowed_services(s)
+	names = checkout_names(s)
 	per_parcel = flt(
 		s.get("checkout_rate_fixed_abroad")
 		if abroad and s.get("checkout_rate_abroad")
@@ -198,7 +251,9 @@ def checkout_options(
 		options.append(
 			{
 				"id": f"{frappe.scrub(provider)}:{service_id}",
-				"label": service_label(service),
+				"label": next(
+					(names[code] for code in service_codes(service) if code in names), service_label(service)
+				),
 				"amount": amount,
 				# the courier says whether its price includes tax; else the store's setting
 				"tax_included": service["tax_included"]
@@ -244,7 +299,16 @@ def service_label(service: dict) -> str:
 
 def allowed_services(provider_settings=None) -> set[str]:
 	s = provider_settings or settings()
-	return {line.strip() for line in (s.get("checkout_services") or "").splitlines() if line.strip()}
+	return {row.service_code for row in s.get("checkout_service_list") or [] if row.offer}
+
+
+def checkout_names(provider_settings) -> dict[str, str]:
+	"""The name each service is shown under at checkout, by service code."""
+	return {
+		row.service_code: row.label
+		for row in provider_settings.get("checkout_service_list") or []
+		if row.label
+	}
 
 
 def service_codes(service: dict) -> set[str]:

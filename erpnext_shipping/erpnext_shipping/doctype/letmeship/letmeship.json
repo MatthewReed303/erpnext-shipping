@@ -13,7 +13,7 @@
   "store_section",
   "shop_checkout_rates",
   "rates_include_tax",
-  "checkout_services"
+  "checkout_service_list"
  ],
  "fields": [
   {
@@ -70,10 +70,11 @@
   },
   {
    "depends_on": "shop_checkout_rates",
-   "description": "Service codes to offer, one per line. Empty offers every service",
-   "fieldname": "checkout_services",
-   "fieldtype": "Small Text",
-   "label": "Services at Checkout"
+   "description": "The services offered at checkout, under the names given here. None ticked: every service the courier quotes is offered. Get Services lists them.",
+   "fieldname": "checkout_service_list",
+   "fieldtype": "Table",
+   "label": "Services at Checkout",
+   "options": "Shipping Checkout Service"
   }
  ],
  "issingle": 1,

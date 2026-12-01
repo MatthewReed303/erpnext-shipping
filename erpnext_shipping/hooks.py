@@ -29,7 +29,12 @@ app_license = "MIT"
 # page_js = {"page" : "public/js/file.js"}
 
 # include js in doctype views
-doctype_js = {"Shipment": "public/js/shipment.js"}
+doctype_js = {
+	"Shipment": "public/js/shipment.js",
+	"Starshipit": "public/js/checkout_services.js",
+	"SendCloud": "public/js/checkout_services.js",
+	"LetMeShip": "public/js/checkout_services.js",
+}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
 

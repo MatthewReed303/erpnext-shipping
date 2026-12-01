@@ -1025,7 +1025,7 @@ class TestStarshipitStore(IntegrationTestCase):
 		settings.api_key = "test-key"
 		settings.subscription_key = "test-subscription"
 		settings.shop_checkout_rates = 1
-		settings.checkout_services = ""
+		settings.set("checkout_service_list", [])
 		settings.sender_address = self.sender()
 		settings.save()
 		frappe.clear_cache(doctype="Starshipit")
@@ -1147,7 +1147,15 @@ class TestStarshipitStore(IntegrationTestCase):
 
 	@patch(REQUESTS)
 	def test_only_the_chosen_services_are_offered(self, request):
-		frappe.db.set_single_value("Starshipit", "checkout_services", "CPOLE")
+		settings = frappe.get_single("Starshipit")
+		settings.set(
+			"checkout_service_list",
+			[
+				{"offer": 1, "service_code": "CPOLE", "label": "NZ Post Courier"},
+				{"offer": 0, "service_code": "CPOLP", "label": "NZ Post Parcel Post"},
+			],
+		)
+		settings.save()
 		frappe.clear_cache(doctype="Starshipit")
 		request.return_value = response(
 			{
@@ -1172,6 +1180,8 @@ class TestStarshipitStore(IntegrationTestCase):
 		)
 		options = self.si.checkout_rates(self.context())["options"]
 		self.assertEqual([o["meta"]["service_code"] for o in options], ["CPOLE"])
+		# shown under the name given to it
+		self.assertEqual(options[0]["label"], "NZ Post Courier")
 
 	def test_a_late_event_does_not_move_a_delivered_parcel_back(self):
 		from erpnext_shipping.erpnext_shipping.doctype.starshipit import starshipit
