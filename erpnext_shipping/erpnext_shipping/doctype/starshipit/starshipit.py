@@ -870,37 +870,63 @@ def kg_per_unit(weight: float, uom: str | None) -> float | None:
 
 def order_items(shipment_doc, description_of_content: str | None, value_of_goods: float | None) -> list[dict]:
 	"""Create Order - Item Model rows from the Shipment's delivery notes, customs data from the Item."""
-	items = []
+	rows = []
 	for row in shipment_doc.shipment_delivery_note:
-		for item in frappe.get_all(
+		rows += frappe.get_all(
 			"Delivery Note Item",
 			filters={"parent": row.delivery_note},
-			fields=["item_code", "item_name", "stock_qty", "base_amount", "weight_per_unit", "weight_uom"],
+			fields=[
+				"name",
+				"item_code",
+				"item_name",
+				"stock_qty",
+				"base_amount",
+				"weight_per_unit",
+				"weight_uom",
+			],
 			order_by="idx",
-		):
-			tariff_code, origin, is_stock = frappe.get_cached_value(
-				"Item", item.item_code, ["customs_tariff_number", "country_of_origin", "is_stock_item"]
-			)
-			if not is_stock and not item.weight_per_unit:
-				continue  # shipping, fees and other services are not goods in the parcel
-			line = {
-				"description": item.item_name,
-				"sku": cstr(item.item_code)[:50],
-				# per stock unit, like weight_per_unit; value in the company currency sent as "currency"
-				"quantity": flt(item.stock_qty),
-				"value": flt(flt(item.base_amount) / flt(item.stock_qty), 2) if item.stock_qty else 0,
-			}
-			weight = kg_per_unit(item.weight_per_unit, item.weight_uom)
-			if weight:
-				line["weight"] = flt(weight, WEIGHT_DECIMALS)
-			if tariff_code:
-				line["tariff_code"] = cstr(tariff_code)[:18]
-			if origin:
-				# Starshipit takes the ISO code (AU), ERPNext keeps the country's name
-				line["country_of_origin"] = cstr(
-					frappe.db.get_value("Country", origin, "code") or origin
-				).upper()[:50]
-			items.append(line)
+		)
+	# a part fitted to another line (an add-on bought with it) is declared as part of that line
+	parts = {}
+	for method in frappe.get_hooks("shipment_item_parts"):
+		parts.update(frappe.get_attr(method)([item.name for item in rows]) or {})
+	added = {}
+	for item in rows:
+		if item.name in parts:
+			extra = added.setdefault(parts[item.name], {"amount": 0.0, "weight": 0.0})
+			extra["amount"] += flt(item.base_amount)
+			extra["weight"] += flt(kg_per_unit(item.weight_per_unit, item.weight_uom)) * flt(item.stock_qty)
+	items = []
+	for item in rows:
+		if item.name in parts:
+			continue
+		tariff_code, origin, is_stock = frappe.get_cached_value(
+			"Item", item.item_code, ["customs_tariff_number", "country_of_origin", "is_stock_item"]
+		)
+		if not is_stock and not item.weight_per_unit:
+			continue  # shipping, fees and other services are not goods in the parcel
+		extra = added.get(item.name, {})
+		qty = flt(item.stock_qty)
+		line = {
+			"description": item.item_name,
+			"sku": cstr(item.item_code)[:50],
+			# per stock unit, like weight_per_unit; value in the company currency sent as "currency"
+			"quantity": qty,
+			"value": flt((flt(item.base_amount) + extra.get("amount", 0)) / qty, 2) if qty else 0,
+		}
+		weight = flt(kg_per_unit(item.weight_per_unit, item.weight_uom))
+		if qty:
+			weight += extra.get("weight", 0) / qty
+		if weight:
+			line["weight"] = flt(weight, WEIGHT_DECIMALS)
+		if tariff_code:
+			line["tariff_code"] = cstr(tariff_code)[:18]
+		if origin:
+			# Starshipit takes the ISO code (AU), ERPNext keeps the country's name
+			line["country_of_origin"] = cstr(
+				frappe.db.get_value("Country", origin, "code") or origin
+			).upper()[:50]
+		items.append(line)
 	if not items:
 		items.append(
 			{

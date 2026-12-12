@@ -24,6 +24,7 @@ from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import (
 	local_to_utc,
 	normalize_status,
 	order_carrier,
+	order_items,
 	split_service_id,
 	status_dict,
 	sync_rows,
@@ -186,6 +187,77 @@ class TestStarshipitHelpers(UnitTestCase):
 		self.assertEqual(kg_per_unit(250, "Gram"), 0.25)
 		self.assertIsNone(kg_per_unit(1, "Nos"))
 		self.assertIsNone(kg_per_unit(0, "Kg"))
+
+	def test_a_part_bought_with_a_line_is_declared_as_part_of_it(self):
+		rows = [
+			frappe._dict(
+				name="r1",
+				item_code="BOARD",
+				item_name="Board",
+				stock_qty=2,
+				base_amount=200,
+				weight_per_unit=0.1,
+				weight_uom="Kg",
+			),
+			frappe._dict(
+				name="r2",
+				item_code="MOUNT",
+				item_name="Mount",
+				stock_qty=2,
+				base_amount=10,
+				weight_per_unit=0.01,
+				weight_uom="Kg",
+			),
+			frappe._dict(
+				name="r3",
+				item_code="COAT",
+				item_name="Coating",
+				stock_qty=2,
+				base_amount=20,
+				weight_per_unit=0,
+				weight_uom="Kg",
+			),
+			frappe._dict(
+				name="r4",
+				item_code="MOUNT",
+				item_name="Mount",
+				stock_qty=1,
+				base_amount=5,
+				weight_per_unit=0.01,
+				weight_uom="Kg",
+			),
+		]
+		items = {
+			"BOARD": ("8471", None, 1),
+			"MOUNT": ("3926", None, 1),
+			"COAT": (None, None, 0),
+		}
+		shipment = frappe._dict(shipment_delivery_note=[frappe._dict(delivery_note="DN-1")])
+		hooks, attr = frappe.get_hooks, frappe.get_attr
+		with (
+			patch(MODULE + ".frappe.get_all", return_value=rows),
+			patch(MODULE + ".frappe.get_cached_value", side_effect=lambda _d, code, _f: items[code]),
+			patch.object(
+				frappe,
+				"get_hooks",
+				side_effect=lambda name, *a, **k: (
+					["parts"] if name == "shipment_item_parts" else hooks(name, *a, **k)
+				),
+			),
+			patch.object(
+				frappe,
+				"get_attr",
+				side_effect=lambda path: (
+					(lambda _rows: {"r2": "r1", "r3": "r1"}) if path == "parts" else attr(path)
+				),
+			),
+		):
+			lines = order_items(shipment, None, None)
+		# the mount and coating bought with the boards are in the boards' line; the one bought alone is its own
+		self.assertEqual([(line["sku"], line["quantity"]) for line in lines], [("BOARD", 2), ("MOUNT", 1)])
+		self.assertEqual(
+			(lines[0]["value"], lines[0]["weight"], lines[0]["tariff_code"]), (115, 0.11, "8471")
+		)
 
 	def test_webhook_signature(self):
 		body = b'{"order_number":"SHIP-1","tracking_status":"Delivered"}'
