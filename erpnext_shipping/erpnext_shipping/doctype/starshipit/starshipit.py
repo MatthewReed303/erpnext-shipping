@@ -308,6 +308,12 @@ class StarshipitUtils:
 			"return_order": False,
 			"signature_required": bool(self.settings.signature_required),
 		}
+		services = self.quote(payload, checkout)
+		if not services and len(payload["packages"]) > 1:
+			services = self.quote_each_package(payload, checkout)
+		return services
+
+	def quote(self, payload: dict, checkout: bool) -> list[dict]:
 		if checkout:
 			data = self.request(
 				"POST", "/deliveryservices", payload=payload, timeout=CHECKOUT_TIMEOUT, retry=False
@@ -326,6 +332,33 @@ class StarshipitUtils:
 			for service in data.get("services") or []
 		]
 		return sorted((s for s in services if s.total_price is not None), key=lambda s: flt(s.total_price))
+
+	def quote_each_package(self, payload: dict, checkout: bool) -> list[dict]:
+		"""Rates for several packages from a carrier that quotes only one per consignment (NZ Post
+		sending abroad): each kind of package priced on its own, times how many there are, for the
+		services that take every one of them."""
+		kinds = {}
+		for package in payload["packages"]:
+			key = json.dumps({k: v for k, v in package.items() if k != "name"}, sort_keys=True)
+			kinds.setdefault(key, [package, 0])[1] += 1
+		count = len(payload["packages"])
+		totals = None
+		for package, many in kinds.values():
+			# each package declares its share of the goods
+			value = flt(flt(payload.get("declared_value")) / count, 2)
+			services = self.quote(dict(payload, packages=[package], declared_value=value), checkout)
+			priced = {s.service_id: s for s in services}
+			if totals is None:
+				totals = {
+					key: frappe._dict(s, total_price=flt(s.total_price) * many) for key, s in priced.items()
+				}
+			else:
+				totals = {
+					key: frappe._dict(s, total_price=flt(s.total_price) + flt(priced[key].total_price) * many)
+					for key, s in totals.items()
+					if key in priced
+				}
+		return sorted((totals or {}).values(), key=lambda s: flt(s.total_price))
 
 	@staticmethod
 	def service_dict(service: dict, currency: str | None = None):

@@ -1,0 +1,42 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 10:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "parcel_template",
+  "max_qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "parcel_template",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Box",
+   "options": "Shipment Parcel Template",
+   "reqd": 1
+  },
+  {
+   "description": "The most of this item the box holds",
+   "fieldname": "max_qty",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Holds Up To",
+   "non_negative": 1,
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ERPNext Shipping",
+ "name": "Item Shipping Box",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

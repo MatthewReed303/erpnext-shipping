@@ -21,6 +21,17 @@ def get_custom_fields():
 				"depends_on": "eval:doc.is_stock_item",
 				"insert_after": "shipping_parcel_template",
 			},
+			{
+				"fieldname": "shipping_boxes",
+				"label": _("Boxes by Quantity"),
+				"fieldtype": "Table",
+				"options": "Item Shipping Box",
+				"description": _(
+					"An order is sent in the smallest of these boxes that holds all of it. More than the largest holds go in as many of the largest as they need. The weight is the box's plus the items'. Change the parcels on the Shipment before booking if the real ones differ. Used instead of Ships in Own Box"
+				),
+				"depends_on": "eval:doc.is_stock_item",
+				"insert_after": "ships_in_own_box",
+			},
 		],
 		"Shipment Parcel Template": [
 			{

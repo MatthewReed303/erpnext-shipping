@@ -381,6 +381,29 @@ class TestStarshipit(IntegrationTestCase):
 		self.assertEqual((rates[0].service_id, rates[0].carrier), ("NZPost|CPOLE", "NZ Post"))
 
 	@patch(REQUESTS)
+	def test_several_packages_a_carrier_wont_quote_together_are_priced_each(self, request):
+		service = {
+			"carrier": "NZPost",
+			"carrier_name": "NZ Post",
+			"service_name": "Courier",
+			"service_code": "ICOU",
+		}
+		request.side_effect = [
+			response({"services": [], "success": True}),
+			response({"services": [dict(service, total_price=100)], "success": True}),
+		]
+		rates = StarshipitUtils().get_available_services(
+			address(),
+			address(city="Christchurch", pincode="8011"),
+			[{"length": 30, "width": 20, "height": 10, "weight": 1.2, "count": 3}],
+			value_of_goods=300,
+		)
+		self.assertEqual(len(request.call_args_list), 2)
+		one = request.call_args_list[1].kwargs["json"]
+		self.assertEqual((len(one["packages"]), one["declared_value"]), (1, 100))
+		self.assertEqual([(r.service_name, r.total_price) for r in rates], [("Courier", 300)])
+
+	@patch(REQUESTS)
 	def test_api_errors_are_shown(self, request):
 		request.return_value = response(
 			{"success": False, "errors": [{"message": "Invalid post code", "details": "8011x"}]}, status=400
@@ -1035,6 +1058,54 @@ class TestStarshipit(IntegrationTestCase):
 		# an own-box item without any weight can't be priced, so it is not left out quietly
 		with self.assertRaises(frappe.ValidationError):
 			parcels_for_items([{"item_code": "X", "qty": 1, "kg": 0, "own_box": 1}], None, None)
+
+	def test_an_order_goes_in_the_smallest_box_that_holds_it_all(self):
+		from erpnext_shipping.erpnext_shipping.utils import parcels_for_items
+
+		small = self.box("_Test Qty Small", 15, 10, 5, 0.05)
+		medium = self.box("_Test Qty Medium", 20, 15, 8, 0.1)
+		large = self.box("_Test Qty Large", 30, 20, 12, 0.2)
+
+		def boxes(*rows):
+			return [frappe._dict(parcel_template=box, max_qty=qty) for box, qty in rows]
+
+		board = boxes((large, 20), (small, 5), (medium, 10))
+		sensor = boxes((medium, 2), (large, 4))
+
+		def parcels(*lines):
+			return parcels_for_items(
+				[{"qty": qty, "kg": kg, "boxes": rows, "own_box": 0} for qty, kg, rows in lines], None, small
+			)
+
+		# up to 5 boards in the small box, 6 to 10 in the medium, 11 to 20 in the large
+		self.assertEqual(
+			parcels((5, 0.07, board)), [{"length": 15, "width": 10, "height": 5, "weight": 0.4, "count": 1}]
+		)
+		self.assertEqual(parcels((7, 0.07, board))[0]["length"], 20)
+		self.assertEqual(parcels((7, 0.07, board))[0]["weight"], 0.59)
+		self.assertEqual(parcels((20, 0.07, board))[0]["length"], 30)
+		# more than the largest holds: as many of it as needed, the items shared between them
+		self.assertEqual(
+			parcels((30, 0.07, board)),
+			[{"length": 30, "width": 20, "height": 12, "weight": 1.25, "count": 2}],
+		)
+		# a mixed order fills the box by each item's share: 5 boards (half the medium) + 1 sensor (half)
+		self.assertEqual(parcels((5, 0.07, board), (1, 0.3, sensor))[0]["length"], 20)
+		self.assertEqual(parcels((6, 0.07, board), (1, 0.3, sensor))[0]["length"], 30)
+		# an item without boxes adds its weight and fits in any
+		self.assertEqual(parcels((2, 0.07, board), (1, 0.5, []))[0]["weight"], 0.69)
+		# boxes by quantity are used instead of Ships in Own Box
+		self.assertEqual(
+			parcels_for_items([{"qty": 7, "kg": 0.07, "boxes": board, "own_box": 1}], None, small),
+			[{"length": 20, "width": 15, "height": 8, "weight": 0.59, "count": 1}],
+		)
+		# a box the Shipment names is used as before
+		self.assertEqual(
+			parcels_for_items([{"qty": 7, "kg": 0.07, "boxes": board, "own_box": 0}], large, small)[0][
+				"length"
+			],
+			30,
+		)
 
 	def test_shared_items_fill_as_many_boxes_as_their_weight_needs(self):
 		from erpnext_shipping.erpnext_shipping.utils import parcels_for_items

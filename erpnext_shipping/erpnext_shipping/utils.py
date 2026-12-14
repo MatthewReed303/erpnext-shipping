@@ -4,7 +4,7 @@ import re
 
 import frappe
 from frappe import _
-from frappe.utils import ceil, flt
+from frappe.utils import ceil, cint, flt
 from frappe.utils.data import get_link_to_form
 
 # seconds a provider has to quote at store checkout, while the shopper waits
@@ -192,6 +192,7 @@ def fill_parcels_from_items(doc, method=None):
 					kg=kg_per_unit(item.weight_per_unit, item.weight_uom) or 0,
 					template=template,
 					own_box=own_box,
+					boxes=item_boxes(item.item_code),
 				)
 			)
 	default = frappe.db.get_single_value("Starshipit", "default_parcel_template")
@@ -205,11 +206,13 @@ def fill_parcels_from_items(doc, method=None):
 
 
 def parcels_for_items(lines: list[dict], shipment_template: str | None, default_template: str | None):
-	"""Parcels (cm, kg) for item lines of {qty, kg per unit, template, own_box}.
+	"""Parcels (cm, kg) for item lines of {qty, kg per unit, template, own_box, boxes}.
 
-	Items marked "Ships in Own Box" get one parcel per unit in their own Parcel Template. The others
-	share the Shipment's Parcel Template, else the largest of those items', else the default; as
-	many of it as their weight needs when it has a Maximum Weight. Parcel weight = items + box."""
+	Items marked "Ships in Own Box" (and without Boxes by Quantity) get one parcel per unit in their
+	own Parcel Template. The others share one box: with Boxes by Quantity (boxes, [{parcel_template, max_qty}]), the smallest box
+	that holds them all (see boxes_by_quantity). Otherwise the Shipment's Parcel Template, else the
+	largest of those items', else the default; as many of it as their weight needs when it has a
+	Maximum Weight. Parcel weight = items + box."""
 
 	def box(name):
 		return frappe.get_cached_doc("Shipment Parcel Template", name) if name else None
@@ -226,7 +229,7 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 	parcels, shared, shared_boxes = [], [], []
 	for line in lines:
 		line = frappe._dict(line)
-		if line.own_box:
+		if line.own_box and not line.boxes:
 			template = box(line.template or default_template)
 			own = parcel(template, flt(line.kg), max(ceil(flt(line.qty)), 1))
 			if own["weight"] <= 0:
@@ -237,10 +240,13 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 				)
 			parcels.append(own)
 			continue
-		if flt(line.kg) * flt(line.qty) > 0:
+		if flt(line.kg) * flt(line.qty) > 0 or (line.boxes and flt(line.qty) > 0):
 			shared.append(line)
 		if line.template:
 			shared_boxes.append(box(line.template))
+	if shared and not shipment_template and any(line.boxes for line in shared):
+		parcels[:0] = [parcel(box(name), weight, count) for name, weight, count in boxes_by_quantity(shared)]
+		return parcels
 	if shared:
 		largest = max(shared_boxes, key=lambda b: flt(b.length) * flt(b.width) * flt(b.height), default=None)
 		template = box(shipment_template) or largest or box(default_template)
@@ -254,6 +260,72 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 			counted[weight] = counted.get(weight, 0) + 1
 		parcels[:0] = [parcel(template, weight, count) for weight, count in counted.items()]
 	return parcels
+
+
+def item_boxes(item_code: str) -> list[dict]:
+	"""The item's Boxes by Quantity, else its template's (for a variant)."""
+	if not frappe.get_meta("Item").has_field("shipping_boxes"):
+		return []
+	for code in (item_code, frappe.get_cached_value("Item", item_code, "variant_of")):
+		if not code:
+			continue
+		rows = frappe.get_all(
+			"Item Shipping Box",
+			filters={"parent": code, "parenttype": "Item", "parentfield": "shipping_boxes"},
+			fields=["parcel_template", "max_qty"],
+			order_by="idx",
+		)
+		rows = [row for row in rows if row.parcel_template and cint(row.max_qty) > 0]
+		if rows:
+			return rows
+	return []
+
+
+def boxes_by_quantity(lines: list[dict]) -> list[tuple[str, float, int]]:
+	"""(box, kg of items in each, how many boxes) for lines sent together in one box.
+
+	Each line takes a share of a box: its quantity over how many of it the box holds. The order
+	goes in the smallest box (by volume) that every line with boxes lists and whose shares add up
+	to no more than a whole box; lines without boxes fit in any. When none holds it all, it goes in
+	as many of the largest such box as it needs, the weight shared evenly."""
+
+	def volume(name):
+		template = frappe.get_cached_doc("Shipment Parcel Template", name)
+		return flt(template.length) * flt(template.width) * flt(template.height)
+
+	holds = []  # per line: {box: how many it holds}, empty for a line without boxes
+	for line in lines:
+		holds.append({row.parcel_template: cint(row.max_qty) for row in (line.get("boxes") or [])})
+	names = sorted({name for held in holds for name in held}, key=volume)
+
+	def share(name):
+		"""How much of the box the lines fill, or None when a line can't go in it."""
+		total = 0.0
+		for line, held in zip(lines, holds, strict=True):
+			if not held:
+				continue
+			if name not in held:
+				return None
+			total += flt(line.qty) / held[name]
+		return total
+
+	kg = sum(flt(line.kg) * flt(line.qty) for line in lines)
+	usable = [(name, share(name)) for name in names if share(name) is not None]
+	for name, filled in usable:
+		if filled <= 1 + 1e-9:
+			return [(name, kg, 1)]
+	if usable:
+		name, filled = usable[-1]
+	else:
+		# no box every line lists: the largest, each line filling it as its own largest box would
+		name = names[-1]
+		filled = sum(
+			flt(line.qty) / held[max(held, key=volume)]
+			for line, held in zip(lines, holds, strict=True)
+			if held
+		)
+	count = max(ceil(filled - 1e-9), 1)
+	return [(name, kg / count, count)]
 
 
 def pack(lines: list[dict], capacity: float) -> list[float]:

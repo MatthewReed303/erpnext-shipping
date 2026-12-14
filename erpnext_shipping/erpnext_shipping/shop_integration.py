@@ -26,7 +26,7 @@ from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import (
 	STARSHIPIT_PROVIDER,
 	kg_per_unit,
 )
-from erpnext_shipping.erpnext_shipping.utils import get_address, parcels_for_items
+from erpnext_shipping.erpnext_shipping.utils import get_address, item_boxes, parcels_for_items
 
 RATE_CACHE_SECONDS = 15 * 60
 RATE_CACHE_PREFIX = "shipping_rates:"
@@ -385,6 +385,7 @@ def cart_lines(items: list[dict]) -> list[dict]:
 				kg=kg_per_unit(item.weight_per_unit, item.weight_uom) or 0,
 				template=item.get("shipping_parcel_template"),
 				own_box=cint(item.get("ships_in_own_box")),
+				boxes=item_boxes(row["item_code"]),
 			)
 		)
 	return lines
