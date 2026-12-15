@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
+  "display_name",
   "api_key",
   "subscription_key",
   "column_break_keys",
@@ -40,6 +41,12 @@
    "fieldname": "enabled",
    "fieldtype": "Check",
    "label": "Enabled"
+  },
+  {
+   "fieldname": "display_name",
+   "fieldtype": "Data",
+   "label": "Name Shown to Staff",
+   "description": "What the store's staff screens call this account, e.g. NZ Post when it is NZ Post's shipping platform (which runs on Starshipit). Empty: Starshipit"
   },
   {
    "description": "From Starshipit: Settings > API",

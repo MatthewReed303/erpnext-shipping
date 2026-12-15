@@ -906,11 +906,25 @@ class TestStoreFulfillment(StoreTestCase):
 		fulfillment.external_id = provider.create_shipment(order, items, fulfillment)["external_id"]
 		courier = provider.courier(fulfillment)
 		self.assertEqual((courier["booked"], courier["can_book"], courier["labels"]), (False, True, 0))
+		# staff see the parcel, the customer's choice and the Shipment, and can change the parcel
+		self.assertTrue(courier["parcels"] and courier["parcels_editable"])
+		self.assertEqual(courier["record"]["url"], f"/app/shipment/{fulfillment.external_id}")
+		self.assertTrue(courier["chosen"]["label"])
 		with self.assertRaises(frappe.ValidationError):
 			provider.print_label(fulfillment)
-
-		services = provider.courier_services(fulfillment)
+		with self.assertRaises(frappe.ValidationError):
+			provider.courier_services(
+				fulfillment, parcels=[{"length": 20, "width": 15, "height": 0, "weight": 1}]
+			)
+		packed = {"length": 26, "width": 26, "height": 22, "weight": 0.85, "count": 1}
+		services = provider.courier_services(fulfillment, parcels=[packed])
+		self.assertEqual(provider.courier(fulfillment)["parcels"], [packed])
 		self.assertEqual([(s["service"], s["amount"]) for s in services], [("Parcel Post", 9.5)])
+		# the account can be shown by the name staff know it by
+		frappe.db.set_single_value("Starshipit", "display_name", "NZ Post")
+		self.addCleanup(frappe.db.set_single_value, "Starshipit", "display_name", None)
+		self.assertEqual(provider.label, "NZ Post (Shipment)")
+		self.assertEqual(provider.courier_services(fulfillment)[0]["provider"], "NZ Post")
 		with self.assertRaises(frappe.ValidationError):
 			provider.book_courier(fulfillment, services[0]["id"])  # no one to deliver to yet
 		contact = frappe.get_doc(
@@ -936,6 +950,8 @@ class TestStoreFulfillment(StoreTestCase):
 		self.assertEqual(
 			(courier["booked"], courier["can_book"], courier["service"]), (True, False, "Parcel Post")
 		)
+		self.assertFalse(courier["parcels_editable"])
+		self.assertEqual(courier["parcels"], [packed])
 		with self.assertRaises(frappe.ValidationError):
 			provider.book_courier(fulfillment, services[0]["id"])
 

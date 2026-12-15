@@ -20,7 +20,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, cstr, flt, getdate, nowdate
+from frappe.utils import add_days, cint, cstr, flt, getdate, nowdate, strip_html
 
 from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import (
 	STARSHIPIT_PROVIDER,
@@ -545,36 +545,80 @@ class ShippingFulfillment(FulfillmentProvider):
 			return None
 		return {
 			"booked": bool(doc.shipment_id),
-			"provider": doc.service_provider if doc.shipment_id else None,
-			"service": doc.carrier_service if doc.shipment_id else None,
+			"provider": provider_name(doc.service_provider) if doc.shipment_id else None,
+			"service": checkout_label(doc.service_provider, doc.carrier_service) if doc.shipment_id else None,
 			"amount": flt(doc.shipment_amount) if doc.shipment_id else None,
 			"currency": shipment_currency(doc),
 			"labels": len(label_files(doc.name)),
 			"can_book": not doc.shipment_id,
 			"can_print_label": bool(doc.shipment_id),
+			"chosen": customer_choice(doc, fulfillment),
+			"parcels": [
+				{
+					"length": flt(row.length),
+					"width": flt(row.width),
+					"height": flt(row.height),
+					"weight": flt(row.weight),
+					"count": cint(row.count) or 1,
+				}
+				for row in doc.shipment_parcel
+			],
+			"parcels_editable": doc.docstatus == 0 and not doc.shipment_id,
+			"record": {"label": doc.name, "url": f"/app/shipment/{doc.name}"},
 		}
 
-	def courier_services(self, fulfillment) -> list[dict]:
-		"""The services the parcel can be booked with and their prices, cheapest first."""
+	def set_parcels(self, fulfillment, parcels: list[dict]) -> None:
+		"""Replace the parcels of a Shipment not yet booked: the packed boxes' real sizes and weights."""
 		doc = unbooked_shipment(fulfillment)
+		if doc.docstatus != 0:
+			frappe.throw(
+				_("Shipment {0} is submitted. Change its parcels in Desk.").format(frappe.bold(doc.name))
+			)
+		rows = []
+		for parcel in parcels or []:
+			row = {field: flt(parcel.get(field)) for field in ("length", "width", "height", "weight")}
+			row["count"] = cint(parcel.get("count")) or 1
+			if min(row.values()) <= 0:
+				frappe.throw(_("Give each parcel its length, width, height and weight"))
+			rows.append(row)
+		if not rows:
+			frappe.throw(_("Add the parcel's size and weight"))
+		doc.set("shipment_parcel", rows)
+		doc.flags.ignore_permissions = True
+		doc.save()
+
+	def courier_services(self, fulfillment, parcels: list[dict] | None = None) -> list[dict]:
+		"""The services the parcel can be booked with and their prices, cheapest first; for the
+		parcels given, when the staff changed them."""
+		if parcels:
+			self.set_parcels(fulfillment, parcels)
+		doc = unbooked_shipment(fulfillment)
+		services = self.services_for(doc)
+		problem = None if services else last_message()
+		if problem:
+			frappe.throw(_("The courier gave no prices: {0}").format(problem))
 		return [
 			{
 				"id": service_key(service),
-				"provider": service.get("service_provider"),
+				"provider": provider_name(service.get("service_provider")),
 				"carrier": service.get("carrier"),
-				"service": service.get("service_name"),
+				"service": checkout_label(
+					service.get("service_provider"), service.get("service_name"), service.get("service_id")
+				),
 				"amount": flt(service.get("total_price")),
 				"currency": service.get("currency") or shipment_currency(doc),
 				"preferred": bool(service.get("is_preferred")),
 			}
-			for service in self.services_for(doc)
+			for service in services
 		]
 
-	def book_courier(self, fulfillment, service_id: str) -> dict:
+	def book_courier(self, fulfillment, service_id: str, parcels: list[dict] | None = None) -> dict:
 		"""Submit the parcel's Shipment if it is a draft, and book it with the service chosen, at the
-		provider's current price."""
+		provider's current price; with the parcels given, when the staff changed them."""
 		from erpnext_shipping.erpnext_shipping.shipping import book_shipment
 
+		if parcels:
+			self.set_parcels(fulfillment, parcels)
 		doc = unbooked_shipment(fulfillment)
 		if not doc.delivery_contact_name:
 			frappe.throw(
@@ -636,7 +680,7 @@ class StarshipitFulfillment(ShippingFulfillment):
 
 	@property
 	def label(self) -> str:
-		return _("Starshipit (Shipment)")
+		return _("{0} (Shipment)").format(starshipit_name())
 
 	def is_configured(self) -> bool:
 		s = settings()
@@ -998,6 +1042,58 @@ def next_business_day(start: str | None = None, company: str | None = None) -> s
 			break
 		day = getdate(add_days(day, 1))
 	return str(day)
+
+
+def last_message() -> str | None:
+	"""The last message a request showed, as text: why a courier refused to quote."""
+	for entry in reversed(frappe.message_log or []):
+		message = entry.get("message") if isinstance(entry, dict) else frappe.parse_json(entry).get("message")
+		if message:
+			return strip_html(cstr(message)).strip()
+	return None
+
+
+def starshipit_name() -> str:
+	"""What staff screens call the Starshipit account: its Name Shown to Staff, else Starshipit."""
+	if not frappe.get_meta("Starshipit").has_field("display_name"):
+		return STARSHIPIT_PROVIDER
+	return cstr(frappe.db.get_single_value("Starshipit", "display_name")).strip() or STARSHIPIT_PROVIDER
+
+
+def provider_name(provider: str | None) -> str | None:
+	return starshipit_name() if provider == STARSHIPIT_PROVIDER else provider
+
+
+def checkout_label(
+	provider: str | None, service_name: str | None, service_id: str | None = None
+) -> str | None:
+	"""A service by the name it has at checkout (Starshipit's Services at Checkout), else its own."""
+	if provider != STARSHIPIT_PROVIDER or not service_name:
+		return service_name
+	code = cstr(service_id).split("|")[-1] if service_id else None
+	for row in frappe.get_cached_doc("Starshipit").get("checkout_service_list") or []:
+		if row.label and (
+			(code and row.service_code == code) or (not code and row.service_name == service_name)
+		):
+			return row.label
+	return service_name
+
+
+def customer_choice(doc, fulfillment) -> dict | None:
+	"""The service the customer chose at checkout and what they paid for it, in the order's currency."""
+	raw = doc.get("preferred_service")
+	if not raw:
+		return None
+	try:
+		choice = json.loads(raw)
+	except ValueError:
+		return None
+	order = fulfillment.get("sales_order")
+	return {
+		"label": choice.get("label"),
+		"amount": flt(choice.get("amount")),
+		"currency": frappe.db.get_value("Sales Order", order, "currency") if order else None,
+	}
 
 
 def mark_preferred(services: list[dict], shipment: str | None) -> list[dict]:
