@@ -10,3 +10,4 @@ execute:from erpnext_shipping.install import after_install;after_install() # 202
 erpnext_shipping.erpnext_shipping.patches.move_address_lookup_to_geolocation_settings
 erpnext_shipping.erpnext_shipping.patches.move_checkout_services_to_table
 execute:from erpnext_shipping.install import after_install;after_install() # 2026-12-15 boxes by quantity
+execute:from erpnext_shipping.install import after_install;after_install() # 2026-12-16 one box per order

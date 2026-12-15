@@ -27,7 +27,7 @@ def get_custom_fields():
 				"fieldtype": "Table",
 				"options": "Item Shipping Box",
 				"description": _(
-					"An order is sent in the smallest of these boxes that holds all of it. More than the largest holds go in as many of the largest as they need. The weight is the box's plus the items'. Change the parcels on the Shipment before booking if the real ones differ. Used instead of Ships in Own Box"
+					"An order is sent in one box: the smallest of its products' boxes that holds all of it, smaller boxes packed inside bigger ones. More than the largest holds goes in one box the largest scaled up. The weight is the box's plus the items'. Change the parcels on the Shipment before booking if the real ones differ. Used instead of Ships in Own Box"
 				),
 				"depends_on": "eval:doc.is_stock_item",
 				"insert_after": "ships_in_own_box",

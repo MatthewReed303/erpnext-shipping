@@ -210,7 +210,7 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 
 	Items marked "Ships in Own Box" (and without Boxes by Quantity) get one parcel per unit in their
 	own Parcel Template. The others share one box: with Boxes by Quantity (boxes, [{parcel_template, max_qty}]), the smallest box
-	that holds them all (see boxes_by_quantity). Otherwise the Shipment's Parcel Template, else the
+	that holds them all, smaller boxes packed inside (see boxes_by_quantity). Otherwise the Shipment's Parcel Template, else the
 	largest of those items', else the default; as many of it as their weight needs when it has a
 	Maximum Weight. Parcel weight = items + box."""
 
@@ -245,7 +245,9 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 		if line.template:
 			shared_boxes.append(box(line.template))
 	if shared and not shipment_template and any(line.boxes for line in shared):
-		parcels[:0] = [parcel(box(name), weight, count) for name, weight, count in boxes_by_quantity(shared)]
+		parcels[:0] = [
+			parcel(template, weight, count) for template, weight, count in boxes_by_quantity(shared)
+		]
 		return parcels
 	if shared:
 		largest = max(shared_boxes, key=lambda b: flt(b.length) * flt(b.width) * flt(b.height), default=None)
@@ -281,51 +283,66 @@ def item_boxes(item_code: str) -> list[dict]:
 	return []
 
 
-def boxes_by_quantity(lines: list[dict]) -> list[tuple[str, float, int]]:
-	"""(box, kg of items in each, how many boxes) for lines sent together in one box.
+def boxes_by_quantity(lines: list[dict]) -> list[tuple]:
+	"""(box, kg of items in it, 1): the one box an order of lines goes in.
 
-	Each line takes a share of a box: its quantity over how many of it the box holds. The order
-	goes in the smallest box (by volume) that every line with boxes lists and whose shares add up
-	to no more than a whole box; lines without boxes fit in any. When none holds it all, it goes in
-	as many of the largest such box as it needs, the weight shared evenly."""
+	The boxes are those the lines' Boxes by Quantity and Parcel Templates name. A line fills a box
+	it lists by its quantity over how many of it the box holds; any other box at least as big as its
+	smallest by the space it takes in its own boxes, so smaller boxes pack inside bigger ones. A line
+	with only a Parcel Template takes that box's space, one with neither takes none. The order goes
+	in the smallest box it fills no more than once; when none holds it, in one box the size of the
+	largest scaled up to its fill, for staff to measure at booking."""
 
 	def volume(name):
 		template = frappe.get_cached_doc("Shipment Parcel Template", name)
 		return flt(template.length) * flt(template.width) * flt(template.height)
 
-	holds = []  # per line: {box: how many it holds}, empty for a line without boxes
+	spaces = []  # per line: ({box: how many it holds}, space of one unit, smallest box it goes in)
 	for line in lines:
-		holds.append({row.parcel_template: cint(row.max_qty) for row in (line.get("boxes") or [])})
-	names = sorted({name for held in holds for name in held}, key=volume)
+		held = {
+			row.parcel_template: cint(row.max_qty)
+			for row in (line.get("boxes") or [])
+			if cint(row.max_qty) > 0
+		}
+		if held:
+			unit = min(volume(name) / qty for name, qty in held.items())
+			spaces.append((held, unit, min(volume(name) for name in held)))
+		elif line.get("template"):
+			spaces.append(({}, volume(line.template), volume(line.template)))
+		else:
+			spaces.append(({}, 0, 0))
+	names = {name for held, _, _ in spaces for name in held}
+	names |= {line.template for line in lines if line.get("template")}
+	names = sorted(names, key=volume)
 
-	def share(name):
+	def fill(name):
 		"""How much of the box the lines fill, or None when a line can't go in it."""
-		total = 0.0
-		for line, held in zip(lines, holds, strict=True):
-			if not held:
-				continue
-			if name not in held:
-				return None
-			total += flt(line.qty) / held[name]
+		size, total = volume(name), 0.0
+		for line, (held, unit, smallest) in zip(lines, spaces, strict=True):
+			if name in held:
+				total += flt(line.qty) / held[name]
+			elif unit:
+				if size + 1e-9 < smallest or not size:
+					return None
+				total += flt(line.qty) * unit / size
 		return total
 
 	kg = sum(flt(line.kg) * flt(line.qty) for line in lines)
-	usable = [(name, share(name)) for name in names if share(name) is not None]
-	for name, filled in usable:
-		if filled <= 1 + 1e-9:
-			return [(name, kg, 1)]
-	if usable:
-		name, filled = usable[-1]
-	else:
-		# no box every line lists: the largest, each line filling it as its own largest box would
-		name = names[-1]
-		filled = sum(
-			flt(line.qty) / held[max(held, key=volume)]
-			for line, held in zip(lines, holds, strict=True)
-			if held
-		)
-	count = max(ceil(filled - 1e-9), 1)
-	return [(name, kg / count, count)]
+	if not names:
+		return []
+	for name in names:
+		filled = fill(name)
+		if filled is not None and filled <= 1 + 1e-9:
+			return [(frappe.get_cached_doc("Shipment Parcel Template", name), kg, 1)]
+	largest = frappe.get_cached_doc("Shipment Parcel Template", names[-1])
+	scale = (fill(names[-1]) or 1) ** (1 / 3)
+	bigger = frappe._dict(
+		length=ceil(flt(largest.length) * scale),
+		width=ceil(flt(largest.width) * scale),
+		height=ceil(flt(largest.height) * scale),
+		weight=flt(flt(largest.weight) * scale**2, 3),
+	)
+	return [(bigger, kg, 1)]
 
 
 def pack(lines: list[dict], capacity: float) -> list[float]:

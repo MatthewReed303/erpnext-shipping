@@ -1084,14 +1084,39 @@ class TestStarshipit(IntegrationTestCase):
 		self.assertEqual(parcels((7, 0.07, board))[0]["length"], 20)
 		self.assertEqual(parcels((7, 0.07, board))[0]["weight"], 0.59)
 		self.assertEqual(parcels((20, 0.07, board))[0]["length"], 30)
-		# more than the largest holds: as many of it as needed, the items shared between them
+		# more than the largest holds: still one box, the largest scaled up to fit, to measure at booking
 		self.assertEqual(
 			parcels((30, 0.07, board)),
-			[{"length": 30, "width": 20, "height": 12, "weight": 1.25, "count": 2}],
+			[{"length": 35, "width": 23, "height": 14, "weight": 2.362, "count": 1}],
 		)
 		# a mixed order fills the box by each item's share: 5 boards (half the medium) + 1 sensor (half)
 		self.assertEqual(parcels((5, 0.07, board), (1, 0.3, sensor))[0]["length"], 20)
 		self.assertEqual(parcels((6, 0.07, board), (1, 0.3, sensor))[0]["length"], 30)
+		# an item that fills a medium box on its own packs in a large box beside boards, by the space
+		# its medium box takes, even though only the boards list the large box
+		display = boxes((medium, 1))
+		self.assertEqual(parcels((1, 0.35, display), (2, 0.07, board))[0]["length"], 30)
+		self.assertEqual(parcels((1, 0.35, display), (2, 0.07, board))[0]["count"], 1)
+		# and never in a box smaller than its own
+		self.assertEqual(parcels((1, 0.35, display))[0]["length"], 20)
+		# with no large box among them, still one box: the medium scaled up
+		no_large = boxes((small, 5), (medium, 10))
+		self.assertEqual(
+			parcels((1, 0.35, display), (2, 0.07, no_large)),
+			[{"length": 22, "width": 16, "height": 9, "weight": 0.603, "count": 1}],
+		)
+		# an item with only a Parcel Template takes that box's space
+		self.assertEqual(
+			parcels_for_items(
+				[
+					{"qty": 1, "kg": 0.2, "template": medium, "own_box": 0},
+					{"qty": 2, "kg": 0.07, "boxes": board, "own_box": 0},
+				],
+				None,
+				small,
+			)[0]["length"],
+			30,
+		)
 		# an item without boxes adds its weight and fits in any
 		self.assertEqual(parcels((2, 0.07, board), (1, 0.5, []))[0]["weight"], 0.69)
 		# boxes by quantity are used instead of Ships in Own Box
