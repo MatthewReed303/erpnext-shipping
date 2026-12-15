@@ -193,6 +193,7 @@ def fill_parcels_from_items(doc, method=None):
 					template=template,
 					own_box=own_box,
 					boxes=item_boxes(item.item_code),
+					size=item_size(item.item_code),
 				)
 			)
 	default = frappe.db.get_single_value("Starshipit", "default_parcel_template")
@@ -210,7 +211,7 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 
 	Items marked "Ships in Own Box" (and without Boxes by Quantity) get one parcel per unit in their
 	own Parcel Template. The others share one box: with Boxes by Quantity (boxes, [{parcel_template, max_qty}]), the smallest box
-	that holds them all, smaller boxes packed inside (see boxes_by_quantity). Otherwise the Shipment's Parcel Template, else the
+	that holds them all, by Boxes by Quantity and packed sizes (see order_box). Otherwise the Shipment's Parcel Template, else the
 	largest of those items', else the default; as many of it as their weight needs when it has a
 	Maximum Weight. Parcel weight = items + box."""
 
@@ -244,10 +245,12 @@ def parcels_for_items(lines: list[dict], shipment_template: str | None, default_
 			shared.append(line)
 		if line.template:
 			shared_boxes.append(box(line.template))
-	if shared and not shipment_template and any(line.boxes for line in shared):
-		parcels[:0] = [
-			parcel(template, weight, count) for template, weight, count in boxes_by_quantity(shared)
-		]
+	if (
+		shared
+		and not shipment_template
+		and (any(line.boxes or line.get("size") for line in shared) or store_boxes())
+	):
+		parcels[:0] = [parcel(template, weight, count) for template, weight, count in order_box(shared)]
 		return parcels
 	if shared:
 		largest = max(shared_boxes, key=lambda b: flt(b.length) * flt(b.width) * flt(b.height), default=None)
@@ -283,19 +286,48 @@ def item_boxes(item_code: str) -> list[dict]:
 	return []
 
 
-def boxes_by_quantity(lines: list[dict]) -> list[tuple]:
-	"""(box, kg of items in it, 1): the one box an order of lines goes in.
+SIZE_FIELDS = ("shipping_length", "shipping_width", "shipping_height")
 
-	The boxes are those the lines' Boxes by Quantity and Parcel Templates name. A line fills a box
-	it lists by its quantity over how many of it the box holds; any other box at least as big as its
-	smallest by the space it takes in its own boxes, so smaller boxes pack inside bigger ones. A line
-	with only a Parcel Template takes that box's space, one with neither takes none. The order goes
-	in the smallest box it fills no more than once; when none holds it, in one box the size of the
-	largest scaled up to its fill, for staff to measure at booking."""
+
+def item_size(item_code: str) -> list[float]:
+	"""The item's packed size (cm, longest side first), else its template's (for a variant), else []."""
+	if not frappe.get_meta("Item").has_field("shipping_length"):
+		return []
+	for code in (item_code, frappe.get_cached_value("Item", item_code, "variant_of")):
+		if not code:
+			continue
+		size = [flt(side) for side in frappe.get_cached_value("Item", code, list(SIZE_FIELDS)) or []]
+		if size and all(side > 0 for side in size):
+			return sorted(size, reverse=True)
+	return []
+
+
+def store_boxes() -> list[str]:
+	"""The boxes marked Use for Store Orders."""
+	if not frappe.get_meta("Shipment Parcel Template").has_field("use_for_store_orders"):
+		return []
+	return frappe.get_all("Shipment Parcel Template", filters={"use_for_store_orders": 1}, pluck="name")
+
+
+def order_box(lines: list[dict]) -> list[tuple]:
+	"""[(box, kg of items in it, 1)]: the one box an order of lines is sent in.
+
+	The boxes are those marked Use for Store Orders and those the lines name. A line fills a box
+	its Boxes by Quantity list by its quantity over how many the box holds. Otherwise, with a packed
+	size, by its volume over the box's at the box's Fill %, if it fits inside; else by the space it
+	takes in its own boxes, never in one smaller than its smallest. A line with none of these takes
+	no space. The order goes in the smallest box it fills no more than once; when none holds it, in
+	one box the largest scaled up to its fill, for staff to measure at booking."""
+
+	def box(name):
+		return frappe.get_cached_doc("Shipment Parcel Template", name)
 
 	def volume(name):
-		template = frappe.get_cached_doc("Shipment Parcel Template", name)
-		return flt(template.length) * flt(template.width) * flt(template.height)
+		return flt(box(name).length) * flt(box(name).width) * flt(box(name).height)
+
+	def fits(size, name):
+		sides = sorted((flt(box(name).length), flt(box(name).width), flt(box(name).height)), reverse=True)
+		return all(side <= room + 1e-9 for side, room in zip(size, sides, strict=True))
 
 	spaces = []  # per line: ({box: how many it holds}, space of one unit, smallest box it goes in)
 	for line in lines:
@@ -305,24 +337,31 @@ def boxes_by_quantity(lines: list[dict]) -> list[tuple]:
 			if cint(row.max_qty) > 0
 		}
 		if held:
-			unit = min(volume(name) / qty for name, qty in held.items())
-			spaces.append((held, unit, min(volume(name) for name in held)))
-		elif line.get("template"):
+			spaces.append(
+				(held, min(volume(name) / qty for name, qty in held.items()), min(map(volume, held)))
+			)
+		elif line.get("template") and not line.get("size"):
 			spaces.append(({}, volume(line.template), volume(line.template)))
 		else:
 			spaces.append(({}, 0, 0))
-	names = {name for held, _, _ in spaces for name in held}
+	names = set(store_boxes())
+	names |= {name for held, _, _ in spaces for name in held}
 	names |= {line.template for line in lines if line.get("template")}
 	names = sorted(names, key=volume)
 
-	def fill(name):
+	def fill(name, check_fit=True):
 		"""How much of the box the lines fill, or None when a line can't go in it."""
 		size, total = volume(name), 0.0
+		usable = size * (flt(box(name).get("fill_percent")) or 100) / 100
 		for line, (held, unit, smallest) in zip(lines, spaces, strict=True):
 			if name in held:
 				total += flt(line.qty) / held[name]
+			elif line.get("size"):
+				if check_fit and not fits(line.size, name):
+					return None
+				total += flt(line.qty) * line.size[0] * line.size[1] * line.size[2] / usable
 			elif unit:
-				if size + 1e-9 < smallest or not size:
+				if check_fit and size + 1e-9 < smallest:
 					return None
 				total += flt(line.qty) * unit / size
 		return total
@@ -333,9 +372,9 @@ def boxes_by_quantity(lines: list[dict]) -> list[tuple]:
 	for name in names:
 		filled = fill(name)
 		if filled is not None and filled <= 1 + 1e-9:
-			return [(frappe.get_cached_doc("Shipment Parcel Template", name), kg, 1)]
-	largest = frappe.get_cached_doc("Shipment Parcel Template", names[-1])
-	scale = (fill(names[-1]) or 1) ** (1 / 3)
+			return [(box(name), kg, 1)]
+	largest = box(names[-1])
+	scale = max(fill(names[-1], check_fit=False), 1) ** (1 / 3)
 	bigger = frappe._dict(
 		length=ceil(flt(largest.length) * scale),
 		width=ceil(flt(largest.width) * scale),

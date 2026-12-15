@@ -1132,6 +1132,40 @@ class TestStarshipit(IntegrationTestCase):
 			30,
 		)
 
+	def test_an_order_goes_in_the_smallest_store_box_its_packed_sizes_fill(self):
+		from erpnext_shipping.erpnext_shipping.utils import parcels_for_items
+
+		small = self.box("_Test Store Small", 15, 10, 5, 0.05)
+		medium = self.box("_Test Store Medium", 20, 15, 8, 0.1)
+		large = self.box("_Test Store Large", 30, 20, 12, 0.2)
+		for name in (small, medium, large):
+			frappe.db.set_value("Shipment Parcel Template", name, {"use_for_store_orders": 1, "fill_percent": 80})
+			frappe.clear_document_cache("Shipment Parcel Template", name)
+			self.addCleanup(frappe.clear_document_cache, "Shipment Parcel Template", name)
+			self.addCleanup(frappe.db.set_value, "Shipment Parcel Template", name, "use_for_store_orders", 0)
+
+		board, probe = [10, 8, 2], [25, 4, 4]
+
+		def length(*lines):
+			return parcels_for_items(
+				[{"qty": qty, "kg": 0.07, "size": size, **extra} for qty, size, extra in lines], None, None
+			)[0]["length"]
+
+		# 160 cm3 boards in boxes 80 % full: 3 (480) fit the small (600), 4 (640) need the medium
+		self.assertEqual(length((3, board, {})), 15)
+		self.assertEqual(length((4, board, {})), 20)
+		# a mixed order adds up: 3 boards + a 400 cm3 probe too long for the small and medium
+		self.assertEqual(length((1, probe, {})), 30)
+		self.assertEqual(length((3, board, {}), (1, probe, {})), 30)
+		# a count set on the item wins over its size
+		counted = [frappe._dict(parcel_template=small, max_qty=5)]
+		self.assertEqual(length((5, board, {"boxes": counted})), 15)
+		# more than the largest holds: one box, the largest scaled up to fit
+		self.assertEqual(
+			parcels_for_items([{"qty": 50, "kg": 0.07, "size": board}], None, None),
+			[{"length": 34, "width": 23, "height": 14, "weight": 3.749, "count": 1}],
+		)
+
 	def test_shared_items_fill_as_many_boxes_as_their_weight_needs(self):
 		from erpnext_shipping.erpnext_shipping.utils import parcels_for_items
 

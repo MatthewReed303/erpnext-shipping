@@ -22,15 +22,39 @@ def get_custom_fields():
 				"insert_after": "shipping_parcel_template",
 			},
 			{
+				"fieldname": "shipping_length",
+				"label": _("Packed Length (cm)"),
+				"fieldtype": "Float",
+				"description": _(
+					"The size of one unit as it goes in the box, in its own bag or sleeve. With the width and height, it picks the box for an order"
+				),
+				"depends_on": "eval:doc.is_stock_item",
+				"insert_after": "ships_in_own_box",
+			},
+			{
+				"fieldname": "shipping_width",
+				"label": _("Packed Width (cm)"),
+				"fieldtype": "Float",
+				"depends_on": "eval:doc.is_stock_item",
+				"insert_after": "shipping_length",
+			},
+			{
+				"fieldname": "shipping_height",
+				"label": _("Packed Height (cm)"),
+				"fieldtype": "Float",
+				"depends_on": "eval:doc.is_stock_item",
+				"insert_after": "shipping_width",
+			},
+			{
 				"fieldname": "shipping_boxes",
 				"label": _("Boxes by Quantity"),
 				"fieldtype": "Table",
 				"options": "Item Shipping Box",
 				"description": _(
-					"An order is sent in one box: the smallest of its products' boxes that holds all of it, smaller boxes packed inside bigger ones. More than the largest holds goes in one box the largest scaled up. The weight is the box's plus the items'. Change the parcels on the Shipment before booking if the real ones differ. Used instead of Ships in Own Box"
+					"How many of this item a box holds, where you know better than its packed size. An order is sent in one box: the smallest that holds all of it, from these and the boxes marked Use for Store Orders. The weight is the box's plus the items'. Change the parcels on the Shipment before booking if the real ones differ. Used instead of Ships in Own Box"
 				),
 				"depends_on": "eval:doc.is_stock_item",
-				"insert_after": "ships_in_own_box",
+				"insert_after": "shipping_height",
 			},
 		],
 		"Shipment Parcel Template": [
@@ -42,6 +66,24 @@ def get_custom_fields():
 					"The most a box of this kind may weigh, the box included. Items that share boxes fill as many as they need. 0 for no limit"
 				),
 				"insert_after": "weight",
+			},
+			{
+				"fieldname": "use_for_store_orders",
+				"label": _("Use for Store Orders"),
+				"fieldtype": "Check",
+				"description": _(
+					"A standard box an order can be packed in. Each order goes in the smallest one that holds it, by the items' packed sizes"
+				),
+				"insert_after": "max_weight",
+			},
+			{
+				"fieldname": "fill_percent",
+				"label": _("Fill %"),
+				"fieldtype": "Percent",
+				"default": "80",
+				"description": _("How much of the box items can fill, leaving room for packing"),
+				"depends_on": "use_for_store_orders",
+				"insert_after": "use_for_store_orders",
 			},
 		],
 		"Warehouse": [
