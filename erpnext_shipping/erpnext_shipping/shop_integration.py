@@ -567,7 +567,17 @@ class ShippingFulfillment(FulfillmentProvider):
 			"parcels_editable": doc.docstatus == 0 and not doc.shipment_id,
 			"record": {"label": doc.name, "url": f"/app/shipment/{doc.name}"},
 			"pickup": pickup_state(doc),
+			"printer_label": printer_label_size(doc),
 		}
+
+	def printer_label(self, fulfillment) -> bytes:
+		"""The parcel's label for a label printer, made from the courier's label, as a PDF."""
+		from erpnext_shipping.erpnext_shipping import printer_label
+
+		doc = parcel_shipment(fulfillment)
+		if not doc or doc.docstatus != 1:
+			frappe.throw(_("Book a courier for this parcel first."))
+		return printer_label.build(doc)
 
 	def book_pickup(
 		self,
@@ -829,6 +839,15 @@ def service_key(service: dict) -> str:
 	return "|".join(
 		cstr(service.get(key)) for key in ("service_provider", "carrier", "service_id", "service_name")
 	)
+
+
+def printer_label_size(doc) -> str | None:
+	"""The label size a label printer label can be made in for the Shipment, once its courier label is printed."""
+	from erpnext_shipping.erpnext_shipping.printer_label import layout_for
+
+	if doc.docstatus != 1 or not label_files(doc.name) or not layout_for(doc):
+		return None
+	return frappe.get_cached_doc("Shipping Label Settings").label_size
 
 
 def pickup_state(doc) -> dict | None:

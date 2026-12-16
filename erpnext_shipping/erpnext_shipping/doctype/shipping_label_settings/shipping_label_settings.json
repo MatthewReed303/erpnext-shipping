@@ -1,0 +1,64 @@
+{
+ "actions": [],
+ "creation": "2026-12-17 12:30:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "printer_labels",
+  "label_size",
+  "column_break_size",
+  "label_logo"
+ ],
+ "fields": [
+  {
+   "default": "1",
+   "description": "Besides the courier's own label, make one label for a label printer, for the couriers and labels that have a layout for it (NZ Post international labels from Starshipit). The courier's label is kept and can always be opened",
+   "fieldname": "printer_labels",
+   "fieldtype": "Check",
+   "label": "Labels for a Label Printer"
+  },
+  {
+   "default": "174 x 100 mm",
+   "depends_on": "printer_labels",
+   "description": "The size of the labels in your label printer. NZ Post prefers 174 x 100 mm (7 x 4 inches)",
+   "fieldname": "label_size",
+   "fieldtype": "Select",
+   "label": "Label Size",
+   "options": "174 x 100 mm"
+  },
+  {
+   "fieldname": "column_break_size",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "printer_labels",
+   "description": "Your logo on the labels, printed in black: a black version (SVG or PNG) prints best on a thermal printer",
+   "fieldname": "label_logo",
+   "fieldtype": "Attach Image",
+   "label": "Logo on Labels"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-17 12:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "ERPNext Shipping",
+ "name": "Shipping Label Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

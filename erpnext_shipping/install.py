@@ -14,6 +14,15 @@ def after_install():
 	frappe.db.updatedb("Shipment Parcel Template")
 	copy_to_variants(("shipping_parcel_template", "ships_in_own_box"))
 	enable_letmeship_party_name_as_company_name()
+	label_settings_defaults()
+
+
+def label_settings_defaults() -> None:
+	"""Labels for a label printer start on, at NZ Post's preferred size."""
+	if not frappe.db.get_single_value("Shipping Label Settings", "label_size"):
+		frappe.db.set_single_value(
+			"Shipping Label Settings", {"printer_labels": 1, "label_size": "174 x 100 mm"}
+		)
 
 
 def copy_to_variants(fieldnames) -> None:

@@ -57,6 +57,23 @@ frappe.ui.form.on("Shipment", {
 		if (frm.doc.service_provider === "Starshipit" && frm.doc.shipment_id && frm.doc.docstatus === 1) {
 			add_starshipit_buttons(frm);
 		}
+		if (frm.doc.shipment_id && frm.doc.docstatus === 1) {
+			frm.add_custom_button(
+				__("Label for Label Printer"),
+				() =>
+					frappe.call({
+						method: "erpnext_shipping.erpnext_shipping.printer_label.printer_label",
+						args: { shipment: frm.doc.name },
+						freeze: true,
+						freeze_message: __("Making the label"),
+						callback: (r) => {
+							if (r.message) window.open(r.message);
+							frm.reload_doc();
+						},
+					}),
+				__("View"),
+			);
+		}
 	},
 
 	fetch_shipping_rates: function (frm) {
