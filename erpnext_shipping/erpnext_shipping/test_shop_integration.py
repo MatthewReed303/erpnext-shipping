@@ -881,7 +881,7 @@ class TestStoreFulfillment(StoreTestCase):
 		content = BytesIO()
 		pdf.write(content)
 		label = base64.b64encode(content.getvalue()).decode()
-		printed = []
+		printed, pickups = [], []
 
 		def starshipit(method, url, **kwargs):
 			path = url.rsplit("/api", 1)[1]
@@ -894,6 +894,9 @@ class TestStoreFulfillment(StoreTestCase):
 			if (method, path) == ("POST", "/orders/shipment"):
 				printed.append(kwargs["json"])
 				return response({"labels": [label], "tracking_numbers": ["TRK9"], "success": True})
+			if (method, path) == ("POST", "/pickup/book"):
+				pickups.append(kwargs["json"])
+				return response({"job_number": "JOB7", "success": True})
 			if (method, path) == ("GET", "/orders"):
 				status = "Printed" if printed else "Saved"
 				return response({"order": {"order_id": 555, "status": status}, "success": True})
@@ -951,6 +954,7 @@ class TestStoreFulfillment(StoreTestCase):
 			(courier["booked"], courier["can_book"], courier["service"]), (True, False, "Parcel Post")
 		)
 		self.assertFalse(courier["parcels_editable"])
+		self.assertFalse(courier["pickup"]["can_book"])
 		self.assertEqual(courier["parcels"], [packed])
 		with self.assertRaises(frappe.ValidationError):
 			provider.book_courier(fulfillment, services[0]["id"])
@@ -962,3 +966,20 @@ class TestStoreFulfillment(StoreTestCase):
 		# opened again, the label is not bought again
 		self.assertEqual(provider.print_label(fulfillment)["files"], label_result["files"])
 		self.assertEqual(len(printed), 1)
+
+		# then the courier is booked to collect it, once a day
+		day = si.next_business_day()
+		self.assertTrue(provider.courier(fulfillment)["pickup"]["can_book"])
+		# the booking commits so a failed request can't be booked twice; the test's records aren't kept
+		self.enterContext(patch("frappe.db.commit"))
+		provider.book_pickup(fulfillment, day, "10:00", "15:00", instructions="Workshop door")
+		self.assertEqual(len(pickups), 1)
+		self.assertEqual(pickups[0]["special_instructions"], "Workshop door")
+		pickup = provider.courier(fulfillment)["pickup"]
+		self.assertEqual(
+			(pickup["booked_for"], pickup["job_number"], pickup["from"], pickup["to"]),
+			(day, "JOB7", "10:00", "15:00"),
+		)
+		with self.assertRaises(frappe.ValidationError):
+			provider.book_pickup(fulfillment, day, "10:00", "15:00")
+		self.assertEqual(len(pickups), 1)

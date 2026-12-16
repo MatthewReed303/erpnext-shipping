@@ -23,6 +23,7 @@ from frappe import _
 from frappe.utils import add_days, cint, cstr, flt, getdate, nowdate, strip_html
 
 from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import (
+	PICKUP_PENDING,
 	STARSHIPIT_PROVIDER,
 	kg_per_unit,
 )
@@ -565,7 +566,33 @@ class ShippingFulfillment(FulfillmentProvider):
 			],
 			"parcels_editable": doc.docstatus == 0 and not doc.shipment_id,
 			"record": {"label": doc.name, "url": f"/app/shipment/{doc.name}"},
+			"pickup": pickup_state(doc),
 		}
+
+	def book_pickup(
+		self,
+		fulfillment,
+		pickup_date: str,
+		pickup_from: str,
+		pickup_to: str,
+		instructions: str | None = None,
+		book_again: bool = False,
+	) -> dict:
+		"""Book the courier to collect the labelled parcel; asks to confirm when an earlier booking for the
+		day got no answer, so it may already be booked."""
+		from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import book_pickup
+
+		doc = parcel_shipment(fulfillment)
+		if not doc or not (pickup_state(doc) or {}).get("can_book"):
+			frappe.throw(_("Print the label before booking a pickup."))
+		return book_pickup(
+			doc.name,
+			pickup_date=pickup_date,
+			pickup_from=pickup_from,
+			pickup_to=pickup_to,
+			special_instructions=instructions,
+			book_again=cint(book_again),
+		)
 
 	def set_parcels(self, fulfillment, parcels: list[dict]) -> None:
 		"""Replace the parcels of a Shipment not yet booked: the packed boxes' real sizes and weights."""
@@ -802,6 +829,23 @@ def service_key(service: dict) -> str:
 	return "|".join(
 		cstr(service.get(key)) for key in ("service_provider", "carrier", "service_id", "service_name")
 	)
+
+
+def pickup_state(doc) -> dict | None:
+	"""Whether the courier can be booked to collect the parcel, and any pickup booked."""
+	if doc.service_provider != STARSHIPIT_PROVIDER or doc.docstatus != 1 or not doc.shipment_id:
+		return None
+	job = doc.get("pickup_job_number")
+	booked_for = doc.get("pickup_booked_for")
+	return {
+		"can_book": bool(label_files(doc.name)),
+		"booked_for": str(booked_for) if booked_for else None,
+		"job_number": job if job and job not in (PICKUP_PENDING, "-") else None,
+		"unconfirmed": job == PICKUP_PENDING,
+		"date": str(max(getdate(doc.pickup_date or nowdate()), getdate(nowdate()))),
+		"from": cstr(doc.pickup_from)[:5] or "09:00",
+		"to": cstr(doc.pickup_to)[:5] or "17:00",
+	}
 
 
 def label_files(shipment: str) -> list[str]:
