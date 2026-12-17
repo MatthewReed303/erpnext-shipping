@@ -6,6 +6,7 @@
  "field_order": [
   "printer_labels",
   "label_size",
+  "courier_label_that_fits",
   "column_break_size",
   "label_logo"
  ],
@@ -27,6 +28,14 @@
    "options": "174 x 100 mm"
   },
   {
+   "default": "1",
+   "depends_on": "printer_labels",
+   "description": "When the courier's own label is already this size (NZ Post Express labels are), print it as it is. Off: always use the layout",
+   "fieldname": "courier_label_that_fits",
+   "fieldtype": "Check",
+   "label": "Use the Courier's Label When It Fits"
+  },
+  {
    "fieldname": "column_break_size",
    "fieldtype": "Column Break"
   },
@@ -40,7 +49,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-17 12:30:00.000000",
+ "modified": "2026-12-17 14:30:00.000000",
  "modified_by": "Administrator",
  "module": "ERPNext Shipping",
  "name": "Shipping Label Settings",

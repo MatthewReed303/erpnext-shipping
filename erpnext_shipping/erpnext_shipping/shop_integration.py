@@ -843,9 +843,9 @@ def service_key(service: dict) -> str:
 
 def printer_label_size(doc) -> str | None:
 	"""The label size a label printer label can be made in for the Shipment, once its courier label is printed."""
-	from erpnext_shipping.erpnext_shipping.printer_label import layout_for
+	from erpnext_shipping.erpnext_shipping.printer_label import available
 
-	if doc.docstatus != 1 or not label_files(doc.name) or not layout_for(doc):
+	if doc.docstatus != 1 or not available(doc):
 		return None
 	return frappe.get_cached_doc("Shipping Label Settings").label_size
 
