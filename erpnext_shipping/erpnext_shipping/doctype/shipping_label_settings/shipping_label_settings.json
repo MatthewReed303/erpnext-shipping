@@ -6,7 +6,6 @@
  "field_order": [
   "printer_labels",
   "label_size",
-  "courier_label_that_fits",
   "column_break_size",
   "label_logo"
  ],
@@ -26,14 +25,6 @@
    "fieldtype": "Select",
    "label": "Label Size",
    "options": "174 x 100 mm"
-  },
-  {
-   "default": "1",
-   "depends_on": "printer_labels",
-   "description": "When the courier's own label is already this size (NZ Post Express labels are), print it as it is. Off: always use the layout",
-   "fieldname": "courier_label_that_fits",
-   "fieldtype": "Check",
-   "label": "Use the Courier's Label When It Fits"
   },
   {
    "fieldname": "column_break_size",

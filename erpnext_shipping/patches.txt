@@ -12,4 +12,3 @@ erpnext_shipping.erpnext_shipping.patches.move_checkout_services_to_table
 execute:from erpnext_shipping.install import after_install;after_install() # 2026-12-15 boxes by quantity
 execute:from erpnext_shipping.install import after_install;after_install() # 2026-12-16 one box per order, packed sizes
 execute:from erpnext_shipping.install import label_settings_defaults;label_settings_defaults() # 2026-12-17 label printer labels
-execute:frappe.db.set_single_value("Shipping Label Settings", "courier_label_that_fits", 1) # 2026-12-17 courier label that fits

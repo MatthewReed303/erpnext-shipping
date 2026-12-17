@@ -10,9 +10,7 @@ A layout is a class with:
 Apps add layouts with a `shipping_label_layouts` hook: a list of dotted paths to such classes."""
 
 import base64
-import io
 import mimetypes
-import re
 
 import frappe
 from frappe import _
@@ -46,26 +44,6 @@ def layout_for(shipment):
 	)
 
 
-def label_size(name: str) -> tuple[float, float]:
-	"""(width, height) in mm of a Label Size option such as "174 x 100 mm"."""
-	width, height = (float(n) for n in re.findall(r"[\d.]+", name)[:2])
-	return width, height
-
-
-def fits(pdf: bytes, size: str, tolerance: float = 3) -> bool:
-	"""Whether every page of the PDF is the label size (either way round)."""
-	from pypdf import PdfReader
-
-	width, height = label_size(size)
-	for page in PdfReader(io.BytesIO(pdf)).pages:
-		w, h = (float(v) * 25.4 / 72 for v in (page.mediabox.width, page.mediabox.height))
-		if not any(
-			abs(w - a) <= tolerance and abs(h - b) <= tolerance for a, b in ((width, height), (height, width))
-		):
-			return False
-	return True
-
-
 def original(shipment) -> bytes | None:
 	"""The courier's first label PDF for the Shipment."""
 	from erpnext_shipping.erpnext_shipping.shop_integration import label_files
@@ -75,17 +53,15 @@ def original(shipment) -> bytes | None:
 
 
 def available(shipment) -> bool:
-	"""Whether a label printer label can be had for the Shipment: its courier label is printed, and it
-	already fits or a layout makes one."""
+	"""Whether a label printer label can be had for the Shipment: its courier label is printed and a layout
+	makes one."""
 	settings = frappe.get_cached_doc("Shipping Label Settings")
 	if not settings.printer_labels:
 		return False
 	content = original(shipment)
 	if not content:
 		return False
-	return bool(
-		(settings.courier_label_that_fits and fits(content, settings.label_size)) or layout_for(shipment)
-	)
+	return bool(layout_for(shipment))
 
 
 def make(shipment) -> str:
@@ -94,14 +70,12 @@ def make(shipment) -> str:
 
 
 def build(shipment) -> bytes:
-	"""The Shipment's label printer label: the courier's label when it already fits, else made by the layout
-	from the courier's label and the order as the courier has it now."""
+	"""The Shipment's label printer label, made by the layout from the courier's label and the order as the
+	courier has it now."""
 	settings = frappe.get_cached_doc("Shipping Label Settings")
 	content = original(shipment)
 	if not content:
 		frappe.throw(_("Print the courier's label first."))
-	if settings.printer_labels and settings.courier_label_that_fits and fits(content, settings.label_size):
-		return content
 	layout = layout_for(shipment)
 	if not layout:
 		frappe.throw(

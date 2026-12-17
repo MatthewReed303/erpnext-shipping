@@ -203,10 +203,6 @@ class TestPrinterLabel(IntegrationTestCase):
 		):
 			self.assertIn(expected, label["text"])
 
-	def test_a_label_already_the_label_size_is_used_as_it_is(self):
-		self.assertTrue(printer_label.fits(express_label(), "174 x 100 mm"))
-		self.assertFalse(printer_label.fits(nzpost_note(), "174 x 100 mm"))
-
 	def test_domestic_parcels_other_layouts_and_too_many_lines_get_no_label(self):
 		domestic = order()
 		domestic["packages"][0]["tracking_number"] = "00942123456789012345"

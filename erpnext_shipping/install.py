@@ -22,7 +22,7 @@ def label_settings_defaults() -> None:
 	if not frappe.db.get_single_value("Shipping Label Settings", "label_size"):
 		frappe.db.set_single_value(
 			"Shipping Label Settings",
-			{"printer_labels": 1, "label_size": "174 x 100 mm", "courier_label_that_fits": 1},
+			{"printer_labels": 1, "label_size": "174 x 100 mm"},
 		)
 
 
