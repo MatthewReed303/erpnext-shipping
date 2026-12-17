@@ -980,6 +980,7 @@ class TestStoreFulfillment(StoreTestCase):
 			(pickup["booked_for"], pickup["job_number"], pickup["from"], pickup["to"]),
 			(day, "JOB7", "10:00", "15:00"),
 		)
+		self.assertRegex(pickup["time_zone"], r"^.+ time \(.+\)$")
 		with self.assertRaises(frappe.ValidationError):
 			provider.book_pickup(fulfillment, day, "10:00", "15:00")
 		self.assertEqual(len(pickups), 1)

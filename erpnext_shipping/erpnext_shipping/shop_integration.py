@@ -850,6 +850,33 @@ def printer_label_size(doc) -> str | None:
 	return frappe.get_cached_doc("Shipping Label Settings").label_size
 
 
+def pickup_zone_label(doc) -> str:
+	"""The time zone pickup times are booked in, as staff know it, e.g. "New Zealand time (NZDT)"."""
+	from datetime import datetime
+	from zoneinfo import ZoneInfo
+
+	from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import pickup_time_zone
+
+	country = (
+		frappe.db.get_value("Address", doc.pickup_address_name, "country")
+		if doc.pickup_address_name
+		else None
+	)
+	zone = pickup_time_zone(frappe.db.get_single_value("Starshipit", "pickup_time_zone"), country)
+	now = datetime.now(ZoneInfo(zone)).strftime("%Z")
+	place = _(country) if country else zone.rsplit("/", 1)[-1].replace("_", " ")
+	return _("{0} time ({1})").format(place, now)
+
+
+def clock(value, default: str) -> str:
+	"""A time as HH:MM for a time input; the default for none or midnight."""
+	if not value:
+		return default
+	text = str(value)
+	hours, minutes = (int(part) for part in text.split(":")[:2])
+	return f"{hours:02d}:{minutes:02d}" if hours or minutes else default
+
+
 def pickup_state(doc) -> dict | None:
 	"""Whether the courier can be booked to collect the parcel, and any pickup booked."""
 	if doc.service_provider != STARSHIPIT_PROVIDER or doc.docstatus != 1 or not doc.shipment_id:
@@ -862,8 +889,9 @@ def pickup_state(doc) -> dict | None:
 		"job_number": job if job and job not in (PICKUP_PENDING, "-") else None,
 		"unconfirmed": job == PICKUP_PENDING,
 		"date": str(max(getdate(doc.pickup_date or nowdate()), getdate(nowdate()))),
-		"from": cstr(doc.pickup_from)[:5] or "09:00",
-		"to": cstr(doc.pickup_to)[:5] or "17:00",
+		"from": clock(doc.pickup_from, "09:00"),
+		"to": clock(doc.pickup_to, "17:00"),
+		"time_zone": pickup_zone_label(doc),
 	}
 
 

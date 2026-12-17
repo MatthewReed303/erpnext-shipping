@@ -849,15 +849,23 @@ def party(address, contact, company_name: str | None = None) -> dict:
 
 
 def pickup_address_model(details: dict) -> dict:
-	"""A Starshipit order's sender or destination as a Pickup Address Model."""
+	"""A Starshipit order's sender or destination as a Pickup Address Model. The model has no city, so
+	with a city the suburb (or a rural delivery such as "RD 5") goes on the next address line and the city
+	in the suburb, as NZ Post writes addresses: street, suburb or RD, town and postcode."""
+	suburb, city = details.get("suburb") or "", details.get("city") or ""
+	lines = [details.get("street") or "", details.get("building") or ""]
+	if city and suburb and suburb.lower() != city.lower():
+		lines.append(suburb)
+	lines = [line for line in lines if line] + ["", "", ""]
 	return {
 		"contact_name": details.get("name") or "",
 		"contact_email": details.get("email") or "",
 		"contact_phone": details.get("phone") or "",
 		"company_name": details.get("company") or "",
-		"address_line1": details.get("street") or "",
-		"address_line2": details.get("building") or "",
-		"suburb": details.get("suburb") or details.get("city") or "",
+		"address_line1": lines[0],
+		"address_line2": lines[1],
+		"address_line3": lines[2],
+		"suburb": city or suburb,
 		"postcode": details.get("post_code") or "",
 		"state": details.get("state") or "",
 		"country": details.get("country") or "",

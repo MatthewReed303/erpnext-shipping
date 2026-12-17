@@ -25,6 +25,7 @@ from erpnext_shipping.erpnext_shipping.doctype.starshipit.starshipit import (
 	normalize_status,
 	order_carrier,
 	order_items,
+	pickup_address_model,
 	split_service_id,
 	status_dict,
 	sync_rows,
@@ -266,6 +267,41 @@ class TestStarshipitHelpers(UnitTestCase):
 		self.assertTrue(valid_signature(body, signature.upper(), "s3cret"))
 		self.assertFalse(valid_signature(body, signature, "other"))
 		self.assertFalse(valid_signature(body, None, "s3cret"))
+
+	def test_a_pickup_address_keeps_its_town(self):
+		# NZ Post writes a rural address as street, RD, town and postcode; the model has no city field
+		rural = pickup_address_model(
+			{
+				"street": "532 Waikaretu Valley Road",
+				"suburb": "RD 5",
+				"city": "Tuakau",
+				"post_code": "2695",
+				"country": "New Zealand",
+			}
+		)
+		self.assertEqual(
+			(rural["address_line1"], rural["address_line2"], rural["suburb"], rural["postcode"]),
+			("532 Waikaretu Valley Road", "RD 5", "Tuakau", "2695"),
+		)
+		# an address with only a suburb is sent as it is
+		suburb_only = pickup_address_model(
+			{
+				"street": "1508 Centre Rd",
+				"building": "Building 1",
+				"suburb": "CLAYTON",
+				"post_code": "3169",
+				"state": "VIC",
+			}
+		)
+		self.assertEqual(
+			(
+				suburb_only["address_line1"],
+				suburb_only["address_line2"],
+				suburb_only["address_line3"],
+				suburb_only["suburb"],
+			),
+			("1508 Centre Rd", "Building 1", "", "CLAYTON"),
+		)
 
 	def test_pickup_window_to_utc(self):
 		# NZ daylight time (UTC+13) in November
@@ -1139,7 +1175,9 @@ class TestStarshipit(IntegrationTestCase):
 		medium = self.box("_Test Store Medium", 20, 15, 8, 0.1)
 		large = self.box("_Test Store Large", 30, 20, 12, 0.2)
 		for name in (small, medium, large):
-			frappe.db.set_value("Shipment Parcel Template", name, {"use_for_store_orders": 1, "fill_percent": 80})
+			frappe.db.set_value(
+				"Shipment Parcel Template", name, {"use_for_store_orders": 1, "fill_percent": 80}
+			)
 			frappe.clear_document_cache("Shipment Parcel Template", name)
 			self.addCleanup(frappe.clear_document_cache, "Shipment Parcel Template", name)
 			self.addCleanup(frappe.db.set_value, "Shipment Parcel Template", name, "use_for_store_orders", 0)
